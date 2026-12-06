@@ -60,3 +60,56 @@ npx nx run twenty-front:graphql:generate      # after GraphQL schema changes (--
 - **Entity file changes need a generated instance command**: `npx nx run twenty-server:database:migrate:generate --name <name> --type <fast|slow>` (slow = adds a data-backfill step).
 - A read-only Postgres MCP server is configured in `.mcp.json` for inspecting workspace data, metadata, and migration results. Writes go through the CLI commands above.
 - E2E login: click "Continue with Email" and use the prefilled credentials.
+
+## Fork Apocode2025/twenty: Apotheken-Einsatz
+
+Dieser Fork wird für den internen Betrieb in einer Apotheke vorbereitet. Es geht um personenbezogene und Gesundheitsdaten (DSGVO Art. 9). Datenschutz hat Vorrang vor allen anderen Regeln in dieser Datei.
+
+### Datenschutz-Regeln (verbindlich)
+
+- Niemals echte Personen-, Patienten-, Kunden- oder Mitarbeiterdaten anlegen, in Tests/Seeds/Fixtures verwenden oder committen. Nur synthetische Testdaten, z. B. `max.mustermann@example.com`.
+- Keine Secrets, Passwörter, Tokens, Schlüssel oder echten Hostnamen/IPs ins Repo, auch nicht in `.env.example`, Doku oder Commit-Messages. Platzhalter wie `replace_me` verwenden.
+- Keine Dumps, Uploads, Logs oder Screenshots mit echten Daten einchecken (`.gitignore` deckt `.env.*`, Schlüssel, Dumps, `.local-storage/`, `/uploads/`, lokale DBs ab).
+- Keine Issues, PRs oder Kommentare im Upstream-Projekt (twentyhq/twenty). PRs nur an den Fork: `gh pr create --repo Apocode2025/twenty --base main`. Ohne `--repo` zielt `gh` auf Upstream.
+- Nicht direkt auf `main` pushen; immer über Branch + PR.
+- Keinen Code einbauen, der Daten an Dritte sendet (Telemetrie, externe CDNs/Fonts, Logo-Dienste, Tracking). Neue ausgehende Verbindungen müssen per Konfiguration abschaltbar sein und hier dokumentiert werden.
+- Keine personenbezogenen Daten loggen (keine E-Mails, Namen, Record-Inhalte in `logger.log`).
+- Secret-Scan: `.github/workflows/secret-scan.yml` (gitleaks) läuft bei Push und PR. Funde nie per `gitleaks:allow` wegdrücken, sondern Secret entfernen und rotieren.
+
+### Setup in diesem Container (getestet)
+
+Das Repo verlangt Node `^26.5.1` (`.nvmrc`: 26.13.1); mit Node 22 bricht `yarn install` ab. Corepack erreicht `repo.yarnpkg.com` hier nicht, daher das eingecheckte Yarn nutzen:
+
+```bash
+export PATH=/opt/node26/bin:$PATH NX_NO_CLOUD=true NX_TUI=false
+node .yarn/releases/yarn-4.18.1.cjs install --immutable   # ca. 1 min
+npx nx build twenty-shared --skip-nx-cache
+npx nx test twenty-shared                                  # 384 Suites / 3656 Tests, ca. 35 s
+npx jest <pfad>.spec.ts --config=packages/twenty-server/jest.config.mjs   # einzelner Server-Test, ohne DB
+```
+
+Integrationstests und `yarn start` brauchen Postgres/Redis (`packages/twenty-utils/setup-dev-env.sh`) und sind hier nicht eingerichtet.
+
+### Datenschutz-Konfiguration (Server und Worker)
+
+Alle Variablen: `packages/twenty-server/src/engine/core-modules/twenty-config/config-variables.ts`. Die Docker-Compose-Datei reicht die meisten davon nicht durch; unter `environment:` von `server` und `worker` ergänzen.
+
+| Variable | Default | Für Apotheke | Warum |
+|---|---|---|---|
+| `TELEMETRY_ENABLED` | `true` | `false` | Sendet bei jeder Registrierung E-Mail, Vor- und Nachname, Server-URL an `twenty-telemetry.com` |
+| `ALLOW_REQUESTS_TO_TWENTY_ICONS` | `true` | `false` | Browser lädt Logos zu Kunden-Domains von `twenty-icons.com`. `WorkspaceAccentColorPreview.tsx` ignoriert das Flag (nur Einstellungsseite) |
+| `MARKETPLACE_CATALOG_SYNC_CRON_ENABLED` | `true` | `false` | Cron ruft `registry.npmjs.org` / `unpkg.com` ab (`APP_REGISTRY_URL`, `APP_REGISTRY_CDN_URL`) |
+| `LOG_LEVELS` | `log,error,warn,performance` | `error,warn` | Weniger Inhalt in Logs |
+| `EMAIL_DRIVER` | `LOGGER` | `SMTP` (eigener Server) | Sonst landen Einladungs- und Reset-Links im Log |
+| `IS_EMAIL_VERIFICATION_REQUIRED` | `false` | `true` | |
+| `IS_WORKSPACE_CREATION_LIMITED_TO_SERVER_ADMINS` | `true` | `true` lassen | Dev-`.env.example` setzt `false` |
+| `SENTRY_DSN`, `SENTRY_FRONT_DSN`, `CLICKHOUSE_URL`, `ENTERPRISE_KEY`, `CAPTCHA_DRIVER`, KI-API-Keys | leer | leer lassen | Sentry, Analytics, Lizenz-Ping an twenty.com (mit Admin-E-Mail), Captcha bei Google/Cloudflare, Daten an KI-Anbieter |
+| `SUPPORT_DRIVER` | `NONE` | `NONE` | Sonst Chat-Widget von frontapp.com |
+| `EXCEPTION_HANDLER_DRIVER` | `CONSOLE` | `CONSOLE` | |
+
+Nicht per Konfiguration abschaltbar: KI-Modellkatalog und Provider-Logos von `models.dev` (KI-Provider-Verwaltung im Admin-Panel und Provider-Icons im Frontend). Daher zusätzlich Egress-Firewall mit Default-Deny; nur eigenen SMTP/IMAP freigeben.
+
+Weitere Defaults mit Risiko:
+- `packages/twenty-docker/docker-compose.yml` fällt auf `PG_DATABASE_PASSWORD=postgres` zurück, nutzt `TAG=latest` und bindet Port 3000 auf allen Interfaces. Passwort und `ENCRYPTION_KEY` zufällig setzen, Image-Version pinnen, Port nur an localhost/Reverse-Proxy binden.
+- `packages/twenty-server/.env.example` ist nur für Entwicklung (`APP_SECRET=replace_me...`, `postgres:postgres`, `SIGN_IN_PREFILLED=true`, `NODE_ENV=development`).
+- `workspace:seed:dev` legt Demo-Nutzer mit bekanntem Passwort an; nie gegen eine produktive DB ausführen.

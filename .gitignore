@@ -71,3 +71,27 @@ screenshots/
 /.diag*.mjs
 /.compare*.mjs
 /.narrow*.mjs
+
+# Fork: sensitive local files (GDPR). Tracked templates stay allowed.
+.env.*
+!.env.example
+!.env.test
+!.env.e2e-testing-server
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+id_rsa*
+id_ed25519*
+*.dump
+*.sql.gz
+dump*.sql
+backup*.sql
+*.sqlite
+*.sqlite3
+*.db
+.local-storage/
+/uploads/
+/backups/
